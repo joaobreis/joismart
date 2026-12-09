@@ -7,9 +7,7 @@ import { useCatalogo, useCarrinho, carrinhoAcoes, brl, calcularPreco, nomePlaca,
 import type { Placa } from '../lib/loja';
 import { imgPlaca } from '../lib/placas-img';
 import { useLogado } from '../lib/sessao';
-import { chamar } from '../lib/api';
-import { SF } from '../lib/sf-ids';
-import { getMitraErrorMessage } from '../lib/utils';
+import { criarPedido } from '../lib/pedidos';
 
 interface Item { chave: string; placa: Placa; d1: string; d2: string; }
 interface Endereco { nome: string; telefone: string; cep: string; logradouro: string; numero: string; complemento: string; bairro: string; cidade: string; uf: string; }
@@ -57,6 +55,7 @@ export default function CheckoutPage() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState('');
   const montado = useRef(false);
+  const tentativaPedido = useRef<string | null>(null);
 
   useEffect(() => {
     if (!cat || montado.current) return;
@@ -106,14 +105,16 @@ export default function CheckoutPage() {
     if (!frete) { setErro(freteErro || 'Aguarde o cálculo do frete.'); return; }
     setEnviando(true);
     try {
-      const r = await chamar(SF.cli_criarPedido, {
-        itens: itens.map((i) => ({ placaId: i.placa.ID, destino1: i.d1.trim(), destino2: i.d2.trim() })),
-        endereco: { ...end, cep, telefone: soNum(end.telefone) },
-      });
+      tentativaPedido.current ??= crypto.randomUUID();
+      const id = await criarPedido(
+        tentativaPedido.current,
+        itens.map((i) => ({ placaId: i.placa.ID, destino1: i.d1.trim(), destino2: i.d2.trim() })),
+        { ...end, cep, telefone: soNum(end.telefone) },
+      );
       carrinhoAcoes.limpar();
-      navigate(`/pedido/${r.pedidoId}`, { replace: true });
+      navigate(`/pedido/${id}`, { replace: true });
     } catch (e) {
-      setErro(getMitraErrorMessage(e));
+      setErro(e instanceof Error ? e.message : 'Não foi possível criar o pedido.');
     } finally {
       setEnviando(false);
     }
@@ -195,9 +196,9 @@ export default function CheckoutPage() {
               {tentou && (erros.some(Boolean) || endErro) && <p className="text-[12.5px]" style={{ color: 'var(--danger-text)' }}>Confira os campos destacados.</p>}
               {erro && <p className="text-[12.5px]" style={{ color: 'var(--danger-text)' }}>{erro}</p>}
               <button className="botao-vitrine w-full mt-1 disabled:opacity-60" onClick={confirmar} disabled={enviando || !frete}>
-                <Lock size={16} /> {enviando ? 'Gravando pedido...' : 'Ir para o pagamento'}
+                <Lock size={16} /> {enviando ? 'Gravando pedido...' : 'Criar pedido'}
               </button>
-              <p className="text-[12px] text-center" style={{ color: 'var(--fg-subtle)' }}>Pix ou cartão em até 3x sem juros pelo Mercado Pago.</p>
+              <p className="text-[12px] text-center" style={{ color: 'var(--fg-subtle)' }}>O pagamento online ainda não está disponível.</p>
             </div>
           </div>
         )}

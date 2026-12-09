@@ -4,12 +4,12 @@ import { ChevronRight, Package } from 'lucide-react';
 import Layout from '../components/site/Layout';
 import Badge from '../components/ui/Badge';
 import { brl } from '../lib/loja';
-import { linhas } from '../lib/api';
-import { SF } from '../lib/sf-ids';
-import { getMitraErrorMessage } from '../lib/utils';
-import { variantePorSituacao } from './PedidoPage';
+import { supabase } from '../lib/supabase';
 
-interface Pedido { ID: number; CRIADO_EM: string; STATUS_ID: number; STATUS: string; TOTAL: number; QTD: number; ENTREGA_LOCAL: number | boolean; }
+interface Pedido {
+  id: string; numero: number; criado_em: string; subtotal: number; frete: number;
+  quantidade: number; entrega_local: boolean;
+}
 const POR_PAGINA = 10;
 const dataBr = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '');
 
@@ -20,9 +20,20 @@ export default function MeusPedidosPage() {
 
   useEffect(() => {
     setLista(null);
-    linhas(SF.cli_meusPedidos, { limit: POR_PAGINA + 1, offset: pagina * POR_PAGINA })
-      .then((r) => setLista(r.map((x) => ({ ...x, STATUS_ID: Number(x.STATUS_ID), TOTAL: Number(x.TOTAL), QTD: Number(x.QTD) }))))
-      .catch((e) => { setErro(getMitraErrorMessage(e)); setLista([]); });
+    setErro('');
+    const controle = new AbortController();
+    const inicio = pagina * POR_PAGINA;
+    void (async () => {
+      const { data, error } = await supabase.from('pedidos')
+        .select('id, numero, criado_em, subtotal, frete, quantidade, entrega_local')
+        .order('numero', { ascending: false })
+        .range(inicio, inicio + POR_PAGINA)
+        .abortSignal(controle.signal);
+      if (controle.signal.aborted) return;
+      if (error) setErro('Não foi possível carregar seus pedidos.');
+      setLista(data ?? []);
+    })();
+    return () => controle.abort();
   }, [pagina]);
 
   const visiveis = (lista ?? []).slice(0, POR_PAGINA);
@@ -42,17 +53,17 @@ export default function MeusPedidosPage() {
         ) : (
           <div className="flex flex-col gap-3 mt-6">
             {visiveis.map((p) => (
-              <Link key={p.ID} to={`/pedido/${p.ID}`} className="cartao placa-hover p-4 flex items-center gap-4">
+              <Link key={p.id} to={`/pedido/${p.id}`} className="cartao placa-hover p-4 flex items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">Pedido #{p.ID}</span>
-                    <Badge variant={variantePorSituacao(p.STATUS_ID)} dot>{p.STATUS}</Badge>
+                    <span className="font-semibold">Pedido #{p.numero}</span>
+                    <Badge variant="warning" dot>Aguardando pagamento</Badge>
                   </div>
                   <p className="text-[13px] mt-1" style={{ color: 'var(--fg-muted)' }}>
-                    {dataBr(p.CRIADO_EM)} · {p.QTD} plaquinha{p.QTD > 1 ? 's' : ''} · {Number(p.ENTREGA_LOCAL) ? 'entrega em Joinville' : 'Correios'}
+                    {dataBr(p.criado_em)} · {p.quantidade} plaquinha{p.quantidade > 1 ? 's' : ''} · {p.entrega_local ? 'entrega em Joinville' : 'Correios'}
                   </p>
                 </div>
-                <span className="font-bold tabular-nums">{brl(p.TOTAL)}</span>
+                <span className="font-bold tabular-nums">{brl(p.subtotal + p.frete)}</span>
                 <ChevronRight size={18} style={{ color: 'var(--fg-subtle)' }} />
               </Link>
             ))}

@@ -8,6 +8,7 @@ import { imgPlaca } from '../lib/placas-img';
 import { chamar, linhas } from '../lib/api';
 import { SF } from '../lib/sf-ids';
 import { getMitraErrorMessage } from '../lib/utils';
+import PedidoSupabase from './PedidoSupabase';
 
 interface Linha {
   ID: number; CRIADO_EM: string; STATUS_ID: number; STATUS: string; SUBTOTAL: number; FRETE: number; JUROS: number;
@@ -22,6 +23,11 @@ export const variantePorSituacao = (id: number): 'success' | 'danger' | 'info' |
 const codigoDaImagem = (img: string) => (img.split('/').pop() ?? '').replace(/\.[a-z]+$/, '');
 
 export default function PedidoPage() {
+  const { id } = useParams();
+  return id && /^[0-9a-f-]{36}$/i.test(id) ? <PedidoSupabase key={id} id={id} /> : <PedidoLegado />;
+}
+
+function PedidoLegado() {
   const { id } = useParams();
   const cat = useCatalogo();
   const [itens, setItens] = useState<Linha[] | null>(null);
