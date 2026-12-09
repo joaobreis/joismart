@@ -1,5 +1,8 @@
 {
   "rewrites": [
+    { "source": "/checkout", "destination": "/index.html" },
+    { "source": "/carrinho", "destination": "/index.html" },
+    { "source": "/login", "destination": "/index.html" },
     { "source": "/pedido/:id", "destination": "/index.html" },
     { "source": "/meus-pedidos", "destination": "/index.html" }
   ]

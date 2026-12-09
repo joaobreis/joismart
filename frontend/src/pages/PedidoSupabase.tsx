@@ -16,6 +16,9 @@ interface Pedido {
 export default function PedidoSupabase({ id }: { id: string }) {
   const [pedido, setPedido] = useState<Pedido | null>();
   const [erro, setErro] = useState('');
+  const [checkoutTeste, setCheckoutTeste] = useState(false);
+  const [abrindo, setAbrindo] = useState(false);
+  const [erroPagamento, setErroPagamento] = useState('');
 
   useEffect(() => {
     const controle = new AbortController();
@@ -28,9 +31,42 @@ export default function PedidoSupabase({ id }: { id: string }) {
       if (controle.signal.aborted) return;
       if (error) setErro('Não foi possível carregar o pedido.');
       setPedido(data);
+      if (!data) return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const resposta = await fetch('/api/mercado-pago-teste', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          signal: controle.signal,
+        });
+        if (resposta.ok) {
+          const { disponivel } = await resposta.json();
+          if (!controle.signal.aborted) setCheckoutTeste(disponivel === true);
+        }
+      } catch { /* O pedido continua acessível se o checkout de teste estiver indisponível. */ }
     })();
     return () => controle.abort();
   }, [id]);
+
+  async function abrirMercadoPago() {
+    setAbrindo(true);
+    setErroPagamento('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error();
+      const resposta = await fetch('/api/mercado-pago-teste', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pedidoId: id }),
+      });
+      if (!resposta.ok) throw new Error();
+      const { url } = await resposta.json();
+      window.location.assign(url);
+    } catch {
+      setErroPagamento('Não foi possível abrir o checkout de teste do Mercado Pago.');
+      setAbrindo(false);
+    }
+  }
 
   return (
     <Layout>
@@ -52,7 +88,12 @@ export default function PedidoSupabase({ id }: { id: string }) {
             ))}
             <p>Frete {pedido.frete === 0 ? 'grátis' : brl(pedido.frete)}</p>
             <p className="font-semibold">Total {brl(pedido.subtotal + pedido.frete)}</p>
-            <p>O pagamento online ainda não está disponível para este pedido.</p>
+            {checkoutTeste ? (
+              <button type="button" className="botao-vitrine" disabled={abrindo} onClick={abrirMercadoPago}>
+                {abrindo ? 'Abrindo…' : 'Abrir Mercado Pago (teste)'}
+              </button>
+            ) : <p>O pagamento online ainda não está disponível para este pedido.</p>}
+            {erroPagamento && <p role="alert">{erroPagamento}</p>}
           </div>
         )}
       </div>
