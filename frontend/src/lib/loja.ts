@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { SF } from './sf-ids';
 import { linhasPublicas } from './api';
+import { supabase } from './supabase';
 
 export interface Placa {
   ID: number; CODIGO: string; NOME: string; TIPO_DESTINO: 'GOOGLE' | 'INSTAGRAM' | 'CARDAPIO' | 'PIX' | 'WIFI';
@@ -35,6 +36,26 @@ export const ehJoinville = (cep: string) => {
   const n = Number(cep.replace(/\D/g, ''));
   return n >= 89200000 && n <= 89239999;
 };
+
+export async function cotarFrete(cep: string, quantidade: number) {
+  if (ehJoinville(cep)) return { valor: 0, local: true };
+
+  const { data, error } = await supabase.from('config')
+    .select('chave, valor')
+    .in('chave', ['FRETE_BASE', 'FRETE_POR_PLACA']);
+
+  if (error) throw error;
+
+  const config = new Map(data.map(({ chave, valor }) => [chave, valor]));
+  const base = config.get('FRETE_BASE');
+  const adicional = config.get('FRETE_POR_PLACA');
+  if ([base, adicional].some((valor) => valor == null || String(valor).trim() === '' || !Number.isFinite(Number(valor)) || Number(valor) < 0)) {
+    throw new Error('Configuração de frete inválida.');
+  }
+
+  const total = Number(base) + Number(adicional) * Math.max(quantidade - 1, 0);
+  return { valor: Math.round(total * 100) / 100, local: false };
+}
 
 // ── Catálogo (cache em memória) ──
 let catalogo: { placas: Placa[]; precos: Precos } | null = null;

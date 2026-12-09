@@ -3,11 +3,11 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Truck, Wifi, Lock } from 'lucide-react';
 import Layout from '../components/site/Layout';
 import Input from '../components/ui/Input';
-import { useCatalogo, useCarrinho, carrinhoAcoes, brl, calcularPreco, nomePlaca, AVISO_WIFI_IPHONE, ehJoinville } from '../lib/loja';
+import { useCatalogo, useCarrinho, carrinhoAcoes, brl, calcularPreco, nomePlaca, AVISO_WIFI_IPHONE, ehJoinville, cotarFrete } from '../lib/loja';
 import type { Placa } from '../lib/loja';
 import { imgPlaca } from '../lib/placas-img';
 import { useLogado } from '../lib/sessao';
-import { chamar, linhas } from '../lib/api';
+import { chamar } from '../lib/api';
 import { SF } from '../lib/sf-ids';
 import { getMitraErrorMessage } from '../lib/utils';
 
@@ -73,8 +73,8 @@ export default function CheckoutPage() {
     let vivo = true;
     const t = setTimeout(async () => {
       try {
-        const [r] = await linhas(SF.cli_cotarFrete, { cep, qtd: itens.length });
-        if (vivo) setFrete({ valor: Number(r?.FRETE ?? 0), local: Number(r?.LOCAL) === 1 });
+        const cotacao = await cotarFrete(cep, itens.length);
+        if (vivo) setFrete(cotacao);
       } catch {
         if (vivo) setFreteErro('Não foi possível calcular o frete agora. Tente de novo ou chame a gente no WhatsApp.');
       }
