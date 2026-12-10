@@ -8,7 +8,7 @@ import { supabase } from '../lib/supabase';
 
 interface Pedido {
   id: string; numero: number; criado_em: string; subtotal: number; frete: number;
-  quantidade: number; entrega_local: boolean;
+  quantidade: number; entrega_local: boolean; pagamento_teste_id: string | null;
 }
 const POR_PAGINA = 10;
 const dataBr = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '');
@@ -25,7 +25,7 @@ export default function MeusPedidosPage() {
     const inicio = pagina * POR_PAGINA;
     void (async () => {
       const { data, error } = await supabase.from('pedidos')
-        .select('id, numero, criado_em, subtotal, frete, quantidade, entrega_local')
+        .select('id, numero, criado_em, subtotal, frete, quantidade, entrega_local, pagamento_teste_id')
         .order('numero', { ascending: false })
         .range(inicio, inicio + POR_PAGINA)
         .abortSignal(controle.signal);
@@ -57,7 +57,8 @@ export default function MeusPedidosPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">Pedido #{p.numero}</span>
-                    <Badge variant="warning" dot>Aguardando pagamento</Badge>
+                    {p.pagamento_teste_id ? <Badge variant="success" dot>Pago (teste)</Badge>
+                      : <Badge variant="warning" dot>Aguardando pagamento</Badge>}
                   </div>
                   <p className="text-[13px] mt-1" style={{ color: 'var(--fg-muted)' }}>
                     {dataBr(p.criado_em)} · {p.quantidade} plaquinha{p.quantidade > 1 ? 's' : ''} · {p.entrega_local ? 'entrega em Joinville' : 'Correios'}

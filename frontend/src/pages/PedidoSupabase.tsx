@@ -10,6 +10,7 @@ interface Pedido {
   numero: number;
   subtotal: number;
   frete: number;
+  pagamento_teste_id: string | null;
   itens: { codigo: string; nome: string; cor: string | null }[];
 }
 
@@ -24,14 +25,14 @@ export default function PedidoSupabase({ id }: { id: string }) {
     const controle = new AbortController();
     void (async () => {
       const { data, error } = await supabase.from('pedidos')
-        .select('numero, subtotal, frete, itens')
+        .select('numero, subtotal, frete, itens, pagamento_teste_id')
         .eq('id', id)
         .abortSignal(controle.signal)
         .maybeSingle<Pedido>();
       if (controle.signal.aborted) return;
       if (error) setErro('Não foi possível carregar o pedido.');
       setPedido(data);
-      if (!data) return;
+      if (!data || data.pagamento_teste_id) return;
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return;
@@ -78,7 +79,8 @@ export default function PedidoSupabase({ id }: { id: string }) {
           <div className="cartao mt-4 flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="vitrine-sub">Pedido #{pedido.numero}</h1>
-              <Badge variant="warning" dot>Aguardando pagamento</Badge>
+              {pedido.pagamento_teste_id ? <Badge variant="success" dot>Pago (teste)</Badge>
+                : <Badge variant="warning" dot>Aguardando pagamento</Badge>}
             </div>
             {pedido.itens.map((item, indice) => (
               <div key={indice} className="flex items-center gap-3">
@@ -88,11 +90,11 @@ export default function PedidoSupabase({ id }: { id: string }) {
             ))}
             <p>Frete {pedido.frete === 0 ? 'grátis' : brl(pedido.frete)}</p>
             <p className="font-semibold">Total {brl(pedido.subtotal + pedido.frete)}</p>
-            {checkoutTeste ? (
+            {!pedido.pagamento_teste_id && (checkoutTeste ? (
               <button type="button" className="botao-vitrine" disabled={abrindo} onClick={abrirMercadoPago}>
                 {abrindo ? 'Abrindo…' : 'Abrir Mercado Pago (teste)'}
               </button>
-            ) : <p>O pagamento online ainda não está disponível para este pedido.</p>}
+            ) : <p>O pagamento online ainda não está disponível para este pedido.</p>)}
             {erroPagamento && <p role="alert">{erroPagamento}</p>}
           </div>
         )}
