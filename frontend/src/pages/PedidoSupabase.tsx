@@ -42,7 +42,26 @@ export default function PedidoSupabase({ id }: { id: string }) {
         });
         if (resposta.ok) {
           const { disponivel } = await resposta.json();
-          if (!controle.signal.aborted) setCheckoutTeste(disponivel === true);
+          if (controle.signal.aborted || disponivel !== true) return;
+          try {
+            const sincronizacao = await fetch('/api/mercado-pago-teste', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ pedidoId: id, acao: 'sincronizar' }),
+              signal: controle.signal,
+            });
+            if (sincronizacao.ok && (await sincronizacao.json()).pago === true) {
+              const atualizado = await supabase.from('pedidos')
+                .select('numero, subtotal, frete, itens, pagamento_teste_id')
+                .eq('id', id).abortSignal(controle.signal).maybeSingle<Pedido>();
+              if (!controle.signal.aborted && atualizado.data?.pagamento_teste_id) {
+                setPedido(atualizado.data);
+                return;
+              }
+            }
+          } finally {
+            if (!controle.signal.aborted) setCheckoutTeste(true);
+          }
         }
       } catch { /* O pedido continua acessível se o checkout de teste estiver indisponível. */ }
     })();
