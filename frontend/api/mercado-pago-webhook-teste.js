@@ -54,7 +54,6 @@ export default async function handler(req, res) {
     const pagamento = await resposta.json();
     const verificacoes = {
       aprovado: pagamento.status === 'approved',
-      modoTeste: pagamento.live_mode === false,
       moedaBRL: pagamento.currency_id === 'BRL',
       referenciaValida: typeof pagamento.external_reference === 'string' &&
         /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pagamento.external_reference),
@@ -63,6 +62,28 @@ export default async function handler(req, res) {
     if (!Object.values(verificacoes).every(Boolean)) {
       console.warn('Webhook Mercado Pago: pagamento ignorado', { pagamentoId: id, ...verificacoes });
       return res.status(200).end();
+    }
+
+    if (pagamento.live_mode !== false) {
+      // Checkout Pro pode usar uma conta vendedora de teste em uma operação com live_mode diferente de false.
+      etapa = 'verificação do vendedor de teste';
+      const perfil = await fetch('https://api.mercadopago.com/users/me', {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000),
+      });
+      if (!perfil.ok) {
+        console.error('Webhook Mercado Pago: não foi possível verificar o ambiente do vendedor',
+          { pagamentoId: id, http: perfil.status });
+        return res.status(502).end();
+      }
+      const vendedor = await perfil.json();
+      const vendedorConfere = Number.isSafeInteger(vendedor.id) && vendedor.id === pagamento.collector_id;
+      const vendedorDeTeste = Array.isArray(vendedor.tags) && vendedor.tags.includes('test_user');
+      if (!vendedorConfere || !vendedorDeTeste) {
+        console.warn('Webhook Mercado Pago: ambiente de teste não confirmado',
+          { pagamentoId: id, vendedorConfere, vendedorDeTeste });
+        return res.status(200).end();
+      }
+      console.info('Webhook Mercado Pago: ambiente confirmado pelo perfil do vendedor de teste', { pagamentoId: id });
     }
 
     etapa = 'registro no Supabase';
