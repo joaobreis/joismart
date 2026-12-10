@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import Layout from '../components/site/Layout';
 import Badge from '../components/ui/Badge';
 import { brl, nomePlaca } from '../lib/loja';
@@ -16,6 +16,7 @@ interface Pedido {
 
 export default function PedidoSupabase({ id }: { id: string }) {
   const [pedido, setPedido] = useState<Pedido | null>();
+  const [precisaEntrar, setPrecisaEntrar] = useState(false);
   const [erro, setErro] = useState('');
   const [checkoutTeste, setCheckoutTeste] = useState(false);
   const [abrindo, setAbrindo] = useState(false);
@@ -24,6 +25,12 @@ export default function PedidoSupabase({ id }: { id: string }) {
   useEffect(() => {
     const controle = new AbortController();
     void (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (controle.signal.aborted) return;
+      if (!session) {
+        setPrecisaEntrar(true);
+        return;
+      }
       const { data, error } = await supabase.from('pedidos')
         .select('numero, subtotal, frete, itens, pagamento_teste_id')
         .eq('id', id)
@@ -34,8 +41,6 @@ export default function PedidoSupabase({ id }: { id: string }) {
       setPedido(data);
       if (!data || data.pagamento_teste_id) return;
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session) return;
         const resposta = await fetch('/api/mercado-pago-teste', {
           headers: { Authorization: `Bearer ${session.access_token}` },
           signal: controle.signal,
@@ -87,6 +92,8 @@ export default function PedidoSupabase({ id }: { id: string }) {
       setAbrindo(false);
     }
   }
+
+  if (precisaEntrar) return <Navigate to={`/login?volta=${encodeURIComponent(`/pedido/${id}`)}`} replace />;
 
   return (
     <Layout>
