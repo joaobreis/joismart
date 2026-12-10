@@ -1,6 +1,38 @@
 import { randomUUID } from 'node:crypto';
 import { configuracaoReal, idPreferencia, mercadoPago, origemLoja, rpcPagamento, urlCheckoutReal, uuid } from '../server/mercado-pago-real.js';
 
+async function diagnosticar(req, res, config, disponivel) {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith('Bearer ')) return res.status(401).end();
+  const supabase = process.env.VITE_SUPABASE_URL;
+  const apikey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!supabase || !apikey) return res.status(503).end();
+
+  try {
+    const acesso = await fetch(new URL('/rest/v1/rpc/pode_administrar_pedidos', supabase), {
+      headers: { apikey, Authorization: authorization }, signal: AbortSignal.timeout(5000),
+    });
+    if (acesso.status === 401) return res.status(401).end();
+    if (!acesso.ok || await acesso.json() !== true) return res.status(403).end();
+    if (!config || process.env.VERCEL_ENV !== 'production') {
+      return res.status(200).json({ disponivel, resultado: 'configuracao_incompleta' });
+    }
+
+    const perfil = await mercadoPago(config, '/users/me');
+    if (!perfil.ok) {
+      const resultado = [401, 403].includes(perfil.status) ? 'credencial_recusada' : 'consulta_indisponivel';
+      return res.status(200).json({ disponivel, resultado });
+    }
+    const vendedor = await perfil.json();
+    if (!Array.isArray(vendedor.tags)) return res.status(200).json({ disponivel, resultado: 'consulta_indisponivel' });
+    const resultado = vendedor.tags.includes('test_user') ? 'conta_teste' :
+      String(vendedor.id) === config.vendedor ? 'confirmado' : 'vendedor_divergente';
+    return res.status(200).json({ disponivel, resultado });
+  } catch {
+    return res.status(502).end();
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET' && req.method !== 'POST') {
@@ -9,6 +41,7 @@ export default async function handler(req, res) {
   }
   const config = configuracaoReal();
   const disponivel = process.env.VERCEL_ENV === 'production' && process.env.MERCADO_PAGO_REAL_HABILITADO === 'true' && Boolean(config);
+  if (req.method === 'GET' && req.query?.diagnostico === '1') return diagnosticar(req, res, config, disponivel);
   if (req.method === 'GET') return res.status(200).json({ disponivel });
   if (!disponivel) return res.status(503).end();
 

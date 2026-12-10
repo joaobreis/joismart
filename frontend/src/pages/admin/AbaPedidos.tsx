@@ -14,6 +14,14 @@ const FILTROS = Object.entries(SITUACOES_PEDIDO).map(([value, [label]]) => ({ va
 const ETAPAS = FILTROS.filter(({ value }) => ['em_producao', 'enviado', 'saiu_para_entrega', 'entregue'].includes(value));
 const POR_PAGINA = 20;
 const DATA = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
+const RESULTADOS_MERCADO_PAGO: Record<string, string> = {
+  confirmado: 'O Access Token e o ID pertencem à mesma conta vendedora de produção.',
+  vendedor_divergente: 'O ID retornado pelo Mercado Pago difere do ID configurado na Vercel.',
+  conta_teste: 'O Access Token pertence a uma conta de teste.',
+  credencial_recusada: 'O Mercado Pago recusou o Access Token.',
+  configuracao_incompleta: 'A configuração de produção está incompleta neste deploy.',
+  consulta_indisponivel: 'A consulta ao perfil do vendedor está indisponível.',
+};
 
 interface Pedido {
   id: string; numero: number; criado_em: string; situacao: SituacaoPedido; email: string;
@@ -37,6 +45,25 @@ export default function AbaPedidos() {
   const [erro, setErro] = useState('');
   const [aberto, setAberto] = useState<Pedido | null>(null);
   const [revisao, setRevisao] = useState(0);
+  const [diagnosticando, setDiagnosticando] = useState(false);
+  const [diagnostico, setDiagnostico] = useState('');
+
+  async function verificarMercadoPago() {
+    setDiagnosticando(true);
+    setDiagnostico('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error();
+      const resposta = await fetch('/api/mercado-pago?diagnostico=1', {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!resposta.ok) throw new Error();
+      const { disponivel, resultado } = await resposta.json();
+      setDiagnostico(`${RESULTADOS_MERCADO_PAGO[resultado] ?? 'Não foi possível conferir as credenciais.'} Checkout real ${disponivel ? 'ativado' : 'desativado'}.`);
+    } catch {
+      setDiagnostico('Não foi possível verificar as credenciais agora.');
+    } finally { setDiagnosticando(false); }
+  }
 
   useEffect(() => {
     const timer = setTimeout(() => { setTermo(busca.trim()); setPagina(0); }, 400);
@@ -61,6 +88,12 @@ export default function AbaPedidos() {
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="nav-item" disabled={diagnosticando} onClick={verificarMercadoPago}>
+          {diagnosticando ? 'Verificando Mercado Pago…' : 'Verificar credenciais do Mercado Pago'}
+        </button>
+        {diagnostico && <p role="status" className="text-sm">{diagnostico}</p>}
+      </div>
       <div className="grid gap-3 sm:grid-cols-[240px_1fr]">
         <Select label="Situação" value={status} onChange={(valor) => { setStatus(valor); setPagina(0); }}
           options={[{ value: '', label: 'Todas as situações' }, ...FILTROS]} searchThreshold={99} />
