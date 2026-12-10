@@ -8,6 +8,7 @@ const ouvintes = new Set<() => void>();
 type Perfil = {
   email: string;
   admin: boolean;
+  adminPedidos: boolean;
   nome: string;
 };
 
@@ -39,24 +40,21 @@ export function carregarPerfil(): Promise<Perfil> {
         return {
           email: '',
           admin: false,
+          adminPedidos: false,
           nome: ''
         };
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('nome, email, role')
-        .eq('id', user.id)
-        .single();
-
-      if (error) {
-        throw error;
-      }
+      const [{ data }, { data: adminPedidos }] = await Promise.all([
+        supabase.from('profiles').select('nome, email, role').eq('id', user.id).maybeSingle(),
+        supabase.rpc('pode_administrar_pedidos'),
+      ]);
 
       return {
-        email: data.email,
-        nome: data.nome,
-        admin: data.role === 'admin'
+        email: data?.email ?? user.email ?? '',
+        nome: data?.nome ?? '',
+        admin: data?.role === 'admin',
+        adminPedidos: adminPedidos === true,
       };
     })().catch(error => {
       console.error('Erro ao carregar perfil:', error);
@@ -65,6 +63,7 @@ export function carregarPerfil(): Promise<Perfil> {
       return {
         email: '',
         admin: false,
+        adminPedidos: false,
         nome: ''
       };
     });

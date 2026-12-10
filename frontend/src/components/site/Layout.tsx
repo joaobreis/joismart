@@ -43,7 +43,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             {aberto ? <X size={20} /> : <Menu size={20} />}
           </button>
           <div className="flex items-center gap-1">
-            {perfil?.admin && (
+            {(perfil?.admin || perfil?.adminPedidos) && (
               <NavLink to="/admin" className="nav-item hidden sm:inline-flex" data-active={local.pathname.startsWith('/admin')}>
                 <Shield size={16} /> Administração
               </NavLink>
@@ -68,7 +68,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             {logado
               ? <Link to="/meus-pedidos" className="nav-item"><Package size={16} /> Meus pedidos</Link>
               : <Link to="/login" className="nav-item"><LogIn size={16} /> Entrar ou criar conta</Link>}
-            {perfil?.admin && <Link to="/admin" className="nav-item"><Shield size={16} /> Administração</Link>}
+            {(perfil?.admin || perfil?.adminPedidos) && <Link to="/admin" className="nav-item"><Shield size={16} /> Administração</Link>}
           </div>
         )}
       </header>

@@ -21,7 +21,9 @@ export default function AdminPage() {
   const [aba, setAba] = useState<(typeof ABAS)[number]['id']>('pedidos');
 
   if (!logado) return <Navigate to="/login?volta=%2Fadmin" replace />;
-  if (!carregando && perfil && !perfil.admin) return <Navigate to="/" replace />;
+  if (!carregando && perfil && !perfil.admin && !perfil.adminPedidos) return <Navigate to="/" replace />;
+  const abas = ABAS.filter(({ id }) => id === 'pedidos' ? perfil?.adminPedidos : perfil?.admin);
+  const abaVisivel = abas.some(({ id }) => id === aba) ? aba : abas[0]?.id;
 
   return (
     <Layout>
@@ -30,17 +32,17 @@ export default function AdminPage() {
         {carregando || !perfil ? <div className="skeleton h-64 rounded-2xl mt-6" /> : (
           <>
             <div className="flex gap-1 mt-5 overflow-x-auto pb-1">
-              {ABAS.map((a) => (
-                <button key={a.id} className="nav-item shrink-0" data-active={aba === a.id} onClick={() => setAba(a.id)}>
+              {abas.map((a) => (
+                <button key={a.id} className="nav-item shrink-0" data-active={abaVisivel === a.id} onClick={() => setAba(a.id)}>
                   <a.icone size={16} /> {a.label}
                 </button>
               ))}
             </div>
             <div className="mt-5">
-              {aba === 'vendas' && <AbaVendas />}
-              {aba === 'pedidos' && <AbaPedidos />}
-              {aba === 'precos' && <AbaPrecos />}
-              {aba === 'mapa' && <AbaMapa />}
+              {abaVisivel === 'vendas' && <AbaVendas />}
+              {abaVisivel === 'pedidos' && <AbaPedidos />}
+              {abaVisivel === 'precos' && <AbaPrecos />}
+              {abaVisivel === 'mapa' && <AbaMapa />}
             </div>
           </>
         )}
