@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import type { FormEvent } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import Layout from '../components/site/Layout';
 import Badge from '../components/ui/Badge';
 import { brl, nomePlaca } from '../lib/loja';
@@ -14,7 +15,53 @@ interface Pedido {
   itens: { codigo: string; nome: string; cor: string | null }[];
 }
 
+function RecuperarRetorno({ id }: { id: string }) {
+  const [url, setUrl] = useState('');
+  const [erro, setErro] = useState('');
+  const [buscando, setBuscando] = useState(false);
+
+  async function recuperar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const dados = new FormData(evento.currentTarget);
+    setBuscando(true);
+    setErro('');
+    setUrl('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error();
+      const resposta = await fetch('/api/mercado-pago-teste', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pedidoId: id, acao: 'recuperar-retorno',
+          preferenciaId: String(dados.get('preferenciaId')).trim(), pagamentoId: String(dados.get('pagamentoId')).trim() }),
+      });
+      if (resposta.status === 410) {
+        setErro('O link original de retorno não está disponível ou expirou.');
+        return;
+      }
+      if (!resposta.ok) throw new Error();
+      setUrl((await resposta.json()).url);
+    } catch {
+      setErro('Não foi possível recuperar o retorno desta operação. Confira os identificadores.');
+    } finally {
+      setBuscando(false);
+    }
+  }
+
+  return (
+    <form className="grid gap-3" onSubmit={recuperar}>
+      <label className="grid gap-1">ID da preferência<input className="rounded border p-2" name="preferenciaId" required /></label>
+      <label className="grid gap-1">ID do pagamento<input className="rounded border p-2" name="pagamentoId" inputMode="numeric" required /></label>
+      <button className="botao-vitrine" type="submit" disabled={buscando}>Recuperar link de retorno</button>
+      {url && <a className="nav-item" href={url} referrerPolicy="no-referrer">Abrir retorno original</a>}
+      {erro && <p role="alert">{erro}</p>}
+    </form>
+  );
+}
+
 export default function PedidoSupabase({ id }: { id: string }) {
+  const [params] = useSearchParams();
+  const recuperarRetorno = params.get('recuperar-retorno') === '1';
   const [pedido, setPedido] = useState<Pedido | null>();
   const [precisaEntrar, setPrecisaEntrar] = useState(false);
   const [erro, setErro] = useState('');
@@ -39,7 +86,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
       if (controle.signal.aborted) return;
       if (error) setErro('Não foi possível carregar o pedido.');
       setPedido(data);
-      if (!data || data.pagamento_teste_id) return;
+      if (!data || (data.pagamento_teste_id && !recuperarRetorno)) return;
       try {
         const resposta = await fetch('/api/mercado-pago-teste', {
           headers: { Authorization: `Bearer ${session.access_token}` },
@@ -48,6 +95,10 @@ export default function PedidoSupabase({ id }: { id: string }) {
         if (resposta.ok) {
           const { disponivel } = await resposta.json();
           if (controle.signal.aborted || disponivel !== true) return;
+          if (recuperarRetorno) {
+            setCheckoutTeste(true);
+            return;
+          }
           try {
             const sincronizacao = await fetch('/api/mercado-pago-teste', {
               method: 'POST',
@@ -71,7 +122,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
       } catch { /* O pedido continua acessível se o checkout de teste estiver indisponível. */ }
     })();
     return () => controle.abort();
-  }, [id]);
+  }, [id, recuperarRetorno]);
 
   async function abrirMercadoPago() {
     setAbrindo(true);
@@ -93,7 +144,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
     }
   }
 
-  if (precisaEntrar) return <Navigate to={`/login?volta=${encodeURIComponent(`/pedido/${id}`)}`} replace />;
+  if (precisaEntrar) return <Navigate to={`/login?volta=${encodeURIComponent(`/pedido/${id}${recuperarRetorno ? '?recuperar-retorno=1' : ''}`)}`} replace />;
 
   return (
     <Layout>
@@ -116,7 +167,8 @@ export default function PedidoSupabase({ id }: { id: string }) {
             ))}
             <p>Frete {pedido.frete === 0 ? 'grátis' : brl(pedido.frete)}</p>
             <p className="font-semibold">Total {brl(pedido.subtotal + pedido.frete)}</p>
-            {!pedido.pagamento_teste_id && (checkoutTeste ? (
+            {recuperarRetorno && checkoutTeste && <RecuperarRetorno id={id} />}
+            {!recuperarRetorno && !pedido.pagamento_teste_id && (checkoutTeste ? (
               <button type="button" className="botao-vitrine" disabled={abrindo} onClick={abrirMercadoPago}>
                 {abrindo ? 'Abrindo…' : 'Abrir Mercado Pago (teste)'}
               </button>
