@@ -198,7 +198,7 @@ export default function CheckoutPage() {
               <button className="botao-vitrine w-full mt-1 disabled:opacity-60" onClick={confirmar} disabled={enviando || !frete}>
                 <Lock size={16} /> {enviando ? 'Gravando pedido...' : 'Criar pedido'}
               </button>
-              <p className="text-[12px] text-center" style={{ color: 'var(--fg-subtle)' }}>O pagamento online ainda não está disponível.</p>
+              <p className="text-[12px] text-center" style={{ color: 'var(--fg-subtle)' }}>Confira as opções de pagamento nos detalhes do pedido.</p>
             </div>
           </div>
         )}

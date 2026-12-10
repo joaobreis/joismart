@@ -5,53 +5,72 @@ import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Modal from '../../components/ui/Modal';
 import Badge from '../../components/ui/Badge';
-import { chamar, linhas } from '../../lib/api';
-import { SF } from '../../lib/sf-ids';
 import { brl } from '../../lib/loja';
-import { getMitraErrorMessage } from '../../lib/utils';
+import { SITUACOES_PEDIDO } from '../../lib/pedidos';
+import type { SituacaoPedido } from '../../lib/pedidos';
+import { supabase } from '../../lib/supabase';
 
-const SITUACOES = [
-  { value: '1', label: 'Aguardando pagamento' }, { value: '2', label: 'Pago' }, { value: '3', label: 'Em produção' },
-  { value: '4', label: 'Enviado' }, { value: '5', label: 'Saiu para entrega' }, { value: '6', label: 'Entregue' }, { value: '7', label: 'Cancelado' },
-];
-const variante = (id: number) => (id === 1 ? 'warning' : id === 7 ? 'danger' : id === 6 ? 'success' : id === 2 ? 'accent' : 'info');
-const dataBr = (s: string | null) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : '–');
+const FILTROS = Object.entries(SITUACOES_PEDIDO).map(([value, [label]]) => ({ value, label }));
+const ETAPAS = FILTROS.filter(({ value }) => ['em_producao', 'enviado', 'saiu_para_entrega', 'entregue'].includes(value));
 const POR_PAGINA = 20;
+const DATA = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 
-interface Pedido { ID: number; CRIADO_EM: string; STATUS_ID: number; STATUS: string; EMAIL: string; NOME_RECEBEDOR: string; CIDADE: string; UF: string; TOTAL: number; QTD: number; TOTAL_LINHAS: number; FORMA_PAGAMENTO: string | null; PARCELAS: number | null; }
+interface Pedido {
+  id: string; numero: number; criado_em: string; situacao: SituacaoPedido; email: string;
+  nome: string; cidade: string; uf: string; subtotal: number; frete: number; quantidade: number;
+}
+
+interface Detalhe {
+  numero: number; email: string; entrega_local: boolean; subtotal: number; frete: number;
+  situacao_entrega: SituacaoPedido | null; pagamento_real_status: string | null; pagamento_teste: boolean; pode_cancelar: boolean;
+  endereco: { nome: string; telefone: string; logradouro: string; numero: string; complemento?: string;
+    bairro: string; cidade: string; uf: string; cep: string };
+  itens: { nome: string; cor: string | null; tipo: string; destino1: string; destino2: string | null }[];
+}
 
 export default function AbaPedidos() {
-  const [status, setStatus] = useState('0');
+  const [status, setStatus] = useState('');
   const [busca, setBusca] = useState('');
   const [termo, setTermo] = useState('');
   const [pagina, setPagina] = useState(0);
-  const [lista, setLista] = useState<Pedido[] | null>(null);
+  const [resultado, setResultado] = useState<{ pedidos: Pedido[]; total: number } | null>(null);
   const [erro, setErro] = useState('');
-  const [aberto, setAberto] = useState<number | null>(null);
+  const [aberto, setAberto] = useState<Pedido | null>(null);
+  const [revisao, setRevisao] = useState(0);
 
-  useEffect(() => { const t = setTimeout(() => { setTermo(busca.trim()); setPagina(0); }, 400); return () => clearTimeout(t); }, [busca]);
+  useEffect(() => {
+    const timer = setTimeout(() => { setTermo(busca.trim()); setPagina(0); }, 400);
+    return () => clearTimeout(timer);
+  }, [busca]);
 
-  function carregar() {
-    setLista(null); setErro('');
-    linhas(SF.adm_pedidos, { status: Number(status), busca: termo, limit: POR_PAGINA, offset: pagina * POR_PAGINA })
-      .then((r) => setLista(r.map((x) => ({ ...x, ID: Number(x.ID), STATUS_ID: Number(x.STATUS_ID), TOTAL: Number(x.TOTAL), QTD: Number(x.QTD), TOTAL_LINHAS: Number(x.TOTAL_LINHAS) }))))
-      .catch((e) => { setErro(getMitraErrorMessage(e)); setLista([]); });
-  }
-  useEffect(carregar, [status, termo, pagina]);
+  useEffect(() => {
+    const controle = new AbortController();
+    setResultado(null);
+    setErro('');
+    void supabase.rpc('listar_pedidos_admin', { p_situacao: status, p_busca: termo, p_offset: pagina * POR_PAGINA })
+      .abortSignal(controle.signal).then(({ data, error }) => {
+        if (controle.signal.aborted) return;
+        if (error) setErro('Não foi possível carregar os pedidos. Confira seu acesso à administração.');
+        else if (!data.pedidos.length && pagina > 0) setPagina(pagina - 1);
+        else setResultado(data);
+      });
+    return () => controle.abort();
+  }, [status, termo, pagina, revisao]);
 
-  const total = lista?.[0]?.TOTAL_LINHAS ?? 0;
-  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const paginas = Math.max(1, Math.ceil((resultado?.total ?? 0) / POR_PAGINA));
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-[240px_1fr]">
-        <Select value={status} onChange={(v) => { setStatus(v); setPagina(0); }} options={[{ value: '0', label: 'Todas as situações' }, ...SITUACOES]} searchThreshold={99} />
-        <div className="relative">
+        <Select label="Situação" value={status} onChange={(valor) => { setStatus(valor); setPagina(0); }}
+          options={[{ value: '', label: 'Todas as situações' }, ...FILTROS]} searchThreshold={99} />
+        <div className="relative self-end">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--fg-subtle)' }} />
-          <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Número, nome ou e-mail" className="pl-9" />
+          <Input aria-label="Buscar pedidos" value={busca} onChange={(e) => setBusca(e.target.value)}
+            maxLength={160} placeholder="Número, nome ou e-mail" className="pl-9" />
         </div>
       </div>
-      {erro && <p style={{ color: 'var(--danger)' }}>{erro}</p>}
+      {erro && <p role="alert" style={{ color: 'var(--danger)' }}>{erro}</p>}
       <Card className="overflow-x-auto">
         <table className="w-full text-[13.5px]">
           <thead>
@@ -62,78 +81,100 @@ export default function AbaPedidos() {
             </tr>
           </thead>
           <tbody>
-            {!lista ? <tr><td colSpan={5} className="p-4"><div className="skeleton h-24 rounded-xl" /></td></tr>
-              : lista.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center" style={{ color: 'var(--fg-subtle)' }}>Nenhum pedido encontrado.</td></tr>
-              : lista.map((p) => (
-                <tr key={p.ID} className="border-t cursor-pointer hover:bg-[var(--surface-hover)]" style={{ borderColor: 'var(--border-subtle)' }} onClick={() => setAberto(p.ID)}>
-                  <td className="px-4 py-3"><span className="font-semibold">#{p.ID}</span><div className="text-[12px]" style={{ color: 'var(--fg-subtle)' }}>{dataBr(p.CRIADO_EM)}</div></td>
-                  <td className="px-4 py-3">{p.NOME_RECEBEDOR}<div className="text-[12px]" style={{ color: 'var(--fg-subtle)' }}>{p.EMAIL} · {p.CIDADE}/{p.UF}</div></td>
-                  <td className="px-4 py-3"><Badge variant={variante(p.STATUS_ID)} dot>{p.STATUS}</Badge></td>
-                  <td className="px-4 py-3 text-right tabular-nums">{p.QTD}</td>
-                  <td className="px-4 py-3 text-right tabular-nums font-semibold">{brl(p.TOTAL)}</td>
+            {!resultado && !erro && <tr><td colSpan={5} className="p-4"><div className="skeleton h-24 rounded-xl" /></td></tr>}
+            {resultado?.pedidos.length === 0 && <tr><td colSpan={5} className="px-4 py-10 text-center">Nenhum pedido encontrado.</td></tr>}
+            {resultado?.pedidos.map((p) => {
+              const [rotulo, variante] = SITUACOES_PEDIDO[p.situacao];
+              return (
+                <tr key={p.id} className="border-t hover:bg-[var(--surface-hover)]" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <td className="px-4 py-3"><button className="font-semibold underline" onClick={() => setAberto(p)}>#{p.numero}</button><div className="text-[12px]">{DATA.format(new Date(p.criado_em))}</div></td>
+                  <td className="px-4 py-3">{p.nome}<div className="text-[12px]" style={{ color: 'var(--fg-subtle)' }}>{p.email} · {p.cidade}/{p.uf}</div></td>
+                  <td className="px-4 py-3"><Badge variant={variante} dot>{rotulo}</Badge></td>
+                  <td className="px-4 py-3 text-right tabular-nums">{p.quantidade}</td>
+                  <td className="px-4 py-3 text-right tabular-nums font-semibold">{brl(p.subtotal + p.frete)}</td>
                 </tr>
-              ))}
+              );
+            })}
           </tbody>
         </table>
       </Card>
-      {total > POR_PAGINA && (
+      {paginas > 1 && (
         <div className="flex justify-end items-center gap-3 text-[13px]">
           <button className="nav-item" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anterior</button>
-          <span style={{ color: 'var(--fg-muted)' }}>{pagina + 1} de {paginas}</span>
+          <span>{pagina + 1} de {paginas}</span>
           <button className="nav-item" disabled={pagina + 1 >= paginas} onClick={() => setPagina(pagina + 1)}>Próxima</button>
         </div>
       )}
-      {aberto != null && <DetalhePedido id={aberto} onClose={() => setAberto(null)} onMudou={carregar} />}
+      {aberto && <DetalhePedido key={aberto.id} pedido={aberto} onClose={() => setAberto(null)} onMudou={() => setRevisao(x => x + 1)} />}
     </div>
   );
 }
 
-function DetalhePedido({ id, onClose, onMudou }: { id: number; onClose: () => void; onMudou: () => void }) {
-  const [itens, setItens] = useState<any[] | null>(null);
+function DetalhePedido({ pedido, onClose, onMudou }: { pedido: Pedido; onClose: () => void; onMudou: () => void }) {
+  const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
-  const carregar = () => linhas(SF.adm_pedidoDetalhe, { pedidoId: id }).then(setItens).catch((e) => setErro(getMitraErrorMessage(e)));
-  useEffect(() => { carregar(); }, [id]);
 
-  async function mudar(v: string) {
-    setSalvando(true); setErro('');
-    try { await chamar(SF.adm_pedidoSituacao, { pedidoId: id, statusId: Number(v) }); await carregar(); onMudou(); }
-    catch (e) { setErro(getMitraErrorMessage(e)); }
-    finally { setSalvando(false); }
+  useEffect(() => {
+    const controle = new AbortController();
+    void supabase.rpc('detalhar_pedido_admin', { p_pedido: pedido.id }).abortSignal(controle.signal).then(({ data, error }) => {
+      if (controle.signal.aborted) return;
+      if (error || !data) setErro('Não foi possível carregar os detalhes do pedido.');
+      else setDetalhe(data);
+    });
+    return () => controle.abort();
+  }, [pedido.id]);
+
+  async function mudar(valor: string) {
+    setSalvando(true);
+    setErro('');
+    try {
+      const { data, error } = await supabase.rpc('atualizar_entrega_admin', { p_pedido: pedido.id, p_situacao: valor });
+      if (error || data !== true) setErro('Não foi possível atualizar a entrega. Confira o pagamento e a situação do pedido.');
+      else {
+        setDetalhe(atual => atual && { ...atual, situacao_entrega: valor as SituacaoPedido, pode_cancelar: false });
+        onMudou();
+      }
+    } finally { setSalvando(false); }
   }
 
-  const p = itens?.[0];
+  const e = detalhe?.endereco;
   return (
-    <Modal isOpen onClose={onClose} title={`Pedido #${id}`} size="lg">
-      {!p ? (erro ? <p style={{ color: 'var(--danger)' }}>{erro}</p> : <div className="skeleton h-40 rounded-xl" />) : (
+    <Modal isOpen onClose={onClose} title={`Pedido #${pedido.numero}`} size="lg">
+      {erro && <p role="alert" style={{ color: 'var(--danger)' }}>{erro}</p>}
+      {!detalhe && !erro && <div className="skeleton h-40 rounded-xl" />}
+      {detalhe && e && (
         <div className="flex flex-col gap-4 text-[13.5px]">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Select label="Situação" value={String(p.STATUS_ID)} onChange={mudar} options={SITUACOES} disabled={salvando} searchThreshold={99} />
+            {detalhe.pagamento_real_status === 'approved' && detalhe.situacao_entrega !== 'cancelado' && (
+              <Select label="Entrega" value={detalhe.situacao_entrega ?? ''} onChange={mudar} options={ETAPAS} disabled={salvando} placeholder="Selecionar situação" />
+            )}
+            {detalhe.pode_cancelar && <button type="button" className="botao-vitrine-sec" disabled={salvando} onClick={() => void mudar('cancelado')}>Cancelar pedido</button>}
             <div>
-              <p className="text-[13px] font-medium" style={{ color: 'var(--fg-muted)' }}>Pagamento</p>
-              <p className="mt-2">{p.FORMA_PAGAMENTO ? (p.FORMA_PAGAMENTO === 'PIX' ? 'Pix' : `Cartão em ${p.PARCELAS}x`) : 'Ainda não pago'}{p.PAGAMENTO_MODO === 'TESTE' && p.FORMA_PAGAMENTO ? ' (teste)' : ''}</p>
+              <p className="font-semibold">Pagamento</p>
+              <p>{detalhe.pagamento_teste ? 'Pago (teste)' : detalhe.pagamento_real_status === 'approved' ? 'Pago' :
+                detalhe.pagamento_real_status === 'refunded' ? 'Estornado' : detalhe.pagamento_real_status === 'charged_back' ? 'Contestado' : 'Aguardando pagamento'}</p>
             </div>
           </div>
-          {erro && <p style={{ color: 'var(--danger)' }}>{erro}</p>}
           <div>
             <p className="font-semibold mb-2">Plaquinhas e destinos</p>
             <div className="flex flex-col gap-2">
-              {itens!.map((i) => (
-                <div key={i.ITEM_ID} className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
-                  <p className="font-medium">{i.COR ? `${i.PLACA} (${String(i.COR).toLowerCase()})` : i.PLACA}</p>
-                  <p className="break-all" style={{ color: 'var(--fg-muted)' }}>{i.TIPO_DESTINO === 'WIFI' ? `Rede: ${i.DESTINO_1} · Senha: ${i.DESTINO_2 ?? '(aberta)'}` : i.DESTINO_1}{i.TIPO_DESTINO !== 'WIFI' && i.DESTINO_2 ? ` · ${i.DESTINO_2}` : ''}</p>
+              {detalhe.itens.map((i, indice) => (
+                <div key={indice} className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
+                  <p className="font-medium">{i.nome}{i.cor ? ` (${i.cor.toLowerCase()})` : ''}</p>
+                  <p className="break-all" style={{ color: 'var(--fg-muted)' }}>{i.tipo === 'WIFI' ? `Rede: ${i.destino1} · Senha: ${i.destino2 ?? '(aberta)'}` : [i.destino1, i.destino2].filter(Boolean).join(' · ')}</p>
                 </div>
               ))}
             </div>
           </div>
           <div>
-            <p className="font-semibold mb-1">Entrega {Number(p.ENTREGA_LOCAL) ? '(grátis em Joinville)' : '(Correios)'}</p>
-            <p style={{ color: 'var(--fg-muted)' }}>{p.NOME_RECEBEDOR} · {p.TELEFONE} · {p.EMAIL}</p>
-            <p style={{ color: 'var(--fg-muted)' }}>{p.LOGRADOURO}, {p.NUMERO}{p.COMPLEMENTO ? ` – ${p.COMPLEMENTO}` : ''} · {p.BAIRRO} · {p.CIDADE}/{p.UF} · CEP {p.CEP}</p>
+            <p className="font-semibold mb-1">Entrega {detalhe.entrega_local ? '(grátis em Joinville)' : '(Correios)'}</p>
+            <p>{e.nome} · {e.telefone} · {detalhe.email}</p>
+            <p>{e.logradouro}, {e.numero}{e.complemento ? ` · ${e.complemento}` : ''} · {e.bairro} · {e.cidade}/{e.uf} · CEP {e.cep}</p>
           </div>
           <div className="flex justify-between border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span style={{ color: 'var(--fg-muted)' }}>Plaquinhas {brl(Number(p.SUBTOTAL))} · Frete {brl(Number(p.FRETE))}{Number(p.JUROS) > 0 ? ` · Juros ${brl(Number(p.JUROS))}` : ''}</span>
-            <span className="font-bold">{brl(Number(p.SUBTOTAL) + Number(p.FRETE) + Number(p.JUROS ?? 0))}</span>
+            <span>Plaquinhas {brl(detalhe.subtotal)} · Frete {brl(detalhe.frete)}</span>
+            <span className="font-bold">{brl(detalhe.subtotal + detalhe.frete)}</span>
           </div>
         </div>
       )}

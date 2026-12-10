@@ -94,7 +94,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             <span className="rotulo-secao">Atendimento</span>
             <a href={whatsLink()} target="_blank" rel="noreferrer" style={{ color: 'var(--fg-muted)' }}>WhatsApp (47) 99116-1541</a>
             <span style={{ color: 'var(--fg-muted)' }}>Entrega grátis em Joinville</span>
-            <span style={{ color: 'var(--fg-muted)' }}>Pix ou cartão em até 3x sem juros</span>
           </div>
         </div>
         <IdentificacaoFornecedor />

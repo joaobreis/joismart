@@ -18,7 +18,7 @@ const ABAS = [
 export default function AdminPage() {
   const logado = useLogado();
   const { perfil, carregando } = usePerfil();
-  const [aba, setAba] = useState<(typeof ABAS)[number]['id']>('vendas');
+  const [aba, setAba] = useState<(typeof ABAS)[number]['id']>('pedidos');
 
   if (!logado) return <Navigate to="/login?volta=%2Fadmin" replace />;
   if (!carregando && perfil && !perfil.admin) return <Navigate to="/" replace />;

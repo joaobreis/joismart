@@ -1,6 +1,6 @@
 
 import { useEffect, useState } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { supabase } from './lib/supabase'
 import { configurePublic } from './lib/mitra-auth'
 import { definirLogado } from './lib/sessao'
@@ -17,6 +17,7 @@ import InformacoesLegaisPage from './pages/InformacoesLegaisPage'
 import AvisoCookies from './components/site/AvisoCookies'
 
 function App() {
+  const local = useLocation()
   const [logado, setLogado] = useState(false)
   const [carregando, setCarregando] = useState(true)
 
@@ -84,7 +85,7 @@ function App() {
 
       <Route
         path="/pedido/:id"
-        element={exigeLogin(<PedidoPage />, '/meus-pedidos')}
+        element={exigeLogin(<PedidoPage />, local.pathname + local.search)}
       />
 
       <Route

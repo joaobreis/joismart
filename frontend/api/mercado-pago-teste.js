@@ -165,13 +165,14 @@ export default async function handler(req, res) {
       return res.status(400).end();
     }
     const consulta = new URL('/rest/v1/pedidos', supabaseUrl);
-    consulta.searchParams.set('select', 'numero,subtotal,frete,pagamento_teste_id');
+    consulta.searchParams.set('select', 'numero,subtotal,frete,pagamento_teste_id,checkout_real_preferencia');
     consulta.searchParams.set('id', 'eq.' + id);
     consulta.searchParams.set('usuario_id', 'eq.' + usuario.id);
     const resposta = await fetch(consulta, { headers, signal: AbortSignal.timeout(8000) });
     if (!resposta.ok) return res.status(502).end();
     const [pedido] = await resposta.json();
     if (!pedido) return res.status(404).end();
+    if (pedido.checkout_real_preferencia) return res.status(409).end();
     const totalCentavos = Math.round(Number(pedido.subtotal) * 100) + Math.round(Number(pedido.frete) * 100);
     if (!Number.isSafeInteger(totalCentavos) || totalCentavos <= 0) return res.status(422).end();
     if (req.body?.acao === 'recuperar-retorno') return await recuperarRetorno(req, res, { id, token, totalCentavos });

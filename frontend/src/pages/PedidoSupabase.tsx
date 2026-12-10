@@ -6,14 +6,20 @@ import Badge from '../components/ui/Badge';
 import { brl, nomePlaca } from '../lib/loja';
 import { imgPlaca } from '../lib/placas-img';
 import { supabase } from '../lib/supabase';
+import { SITUACOES_PEDIDO, situacaoPedido } from '../lib/pedidos';
+import type { SituacaoPedido } from '../lib/pedidos';
 
 interface Pedido {
   numero: number;
   subtotal: number;
   frete: number;
   pagamento_teste_id: string | null;
+  pagamento_real_status: string | null;
+  situacao_entrega: SituacaoPedido | null;
   itens: { codigo: string; nome: string; cor: string | null }[];
 }
+
+const CAMPOS_PEDIDO = 'numero, subtotal, frete, itens, pagamento_teste_id, pagamento_real_status, situacao_entrega';
 
 function RecuperarRetorno({ id }: { id: string }) {
   const [url, setUrl] = useState('');
@@ -62,10 +68,12 @@ function RecuperarRetorno({ id }: { id: string }) {
 export default function PedidoSupabase({ id }: { id: string }) {
   const [params] = useSearchParams();
   const recuperarRetorno = params.get('recuperar-retorno') === '1';
+  const retornoReal = params.get('retorno') === 'mercado-pago';
   const [pedido, setPedido] = useState<Pedido | null>();
   const [precisaEntrar, setPrecisaEntrar] = useState(false);
   const [erro, setErro] = useState('');
   const [checkoutTeste, setCheckoutTeste] = useState(false);
+  const [checkoutReal, setCheckoutReal] = useState(false);
   const [abrindo, setAbrindo] = useState(false);
   const [erroPagamento, setErroPagamento] = useState('');
 
@@ -79,7 +87,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
         return;
       }
       const { data, error } = await supabase.from('pedidos')
-        .select('numero, subtotal, frete, itens, pagamento_teste_id')
+        .select(CAMPOS_PEDIDO)
         .eq('id', id)
         .abortSignal(controle.signal)
         .maybeSingle<Pedido>();
@@ -108,7 +116,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
             });
             if (sincronizacao.ok && (await sincronizacao.json()).pago === true) {
               const atualizado = await supabase.from('pedidos')
-                .select('numero, subtotal, frete, itens, pagamento_teste_id')
+                .select(CAMPOS_PEDIDO)
                 .eq('id', id).abortSignal(controle.signal).maybeSingle<Pedido>();
               if (!controle.signal.aborted && atualizado.data?.pagamento_teste_id) {
                 setPedido(atualizado.data);
@@ -124,13 +132,39 @@ export default function PedidoSupabase({ id }: { id: string }) {
     return () => controle.abort();
   }, [id, recuperarRetorno]);
 
-  async function abrirMercadoPago() {
+  useEffect(() => {
+    const controle = new AbortController();
+    void (async () => {
+      try {
+        const resposta = await fetch('/api/mercado-pago', { signal: controle.signal });
+        if (resposta.ok && (await resposta.json()).disponivel === true && !controle.signal.aborted) setCheckoutReal(true);
+      } catch { /* O pedido continua disponível para consulta. */ }
+    })();
+    return () => controle.abort();
+  }, []);
+
+  const aguardaConfirmacao = retornoReal && pedido && situacaoPedido(pedido) === 'pendente';
+  useEffect(() => {
+    if (!aguardaConfirmacao) return;
+    const controle = new AbortController();
+    let verificacoes = 0;
+    const timer = setInterval(() => {
+      if (++verificacoes >= 5) clearInterval(timer);
+      void supabase.from('pedidos').select(CAMPOS_PEDIDO).eq('id', id)
+        .abortSignal(controle.signal).maybeSingle<Pedido>().then(({ data }) => {
+          if (!controle.signal.aborted && data) setPedido(data);
+        });
+    }, 3000);
+    return () => { clearInterval(timer); controle.abort(); };
+  }, [aguardaConfirmacao, id]);
+
+  async function abrirMercadoPago(teste: boolean) {
     setAbrindo(true);
     setErroPagamento('');
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error();
-      const resposta = await fetch('/api/mercado-pago-teste', {
+      const resposta = await fetch(teste ? '/api/mercado-pago-teste' : '/api/mercado-pago', {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ pedidoId: id }),
@@ -139,12 +173,16 @@ export default function PedidoSupabase({ id }: { id: string }) {
       const { url } = await resposta.json();
       window.location.assign(url);
     } catch {
-      setErroPagamento('Não foi possível abrir o checkout de teste do Mercado Pago.');
+      setErroPagamento('Não foi possível abrir o checkout do Mercado Pago. Confira o status do pedido antes de tentar novamente.');
       setAbrindo(false);
     }
   }
 
   if (precisaEntrar) return <Navigate to={`/login?volta=${encodeURIComponent(`/pedido/${id}${recuperarRetorno ? '?recuperar-retorno=1' : ''}`)}`} replace />;
+
+  const [rotulo, variante] = SITUACOES_PEDIDO[pedido ? situacaoPedido(pedido) : 'pendente'];
+  const podePagar = pedido && !pedido.pagamento_teste_id && !pedido.situacao_entrega &&
+    !['approved', 'pending', 'refunded', 'charged_back'].includes(pedido.pagamento_real_status ?? '');
 
   return (
     <Layout>
@@ -156,8 +194,7 @@ export default function PedidoSupabase({ id }: { id: string }) {
           <div className="cartao mt-4 flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="vitrine-sub">Pedido #{pedido.numero}</h1>
-              {pedido.pagamento_teste_id ? <Badge variant="success" dot>Pago (teste)</Badge>
-                : <Badge variant="warning" dot>Aguardando pagamento</Badge>}
+              <Badge variant={variante} dot>{rotulo}</Badge>
             </div>
             {pedido.itens.map((item, indice) => (
               <div key={indice} className="flex items-center gap-3">
@@ -168,9 +205,10 @@ export default function PedidoSupabase({ id }: { id: string }) {
             <p>Frete {pedido.frete === 0 ? 'grátis' : brl(pedido.frete)}</p>
             <p className="font-semibold">Total {brl(pedido.subtotal + pedido.frete)}</p>
             {recuperarRetorno && checkoutTeste && <RecuperarRetorno id={id} />}
-            {!recuperarRetorno && !pedido.pagamento_teste_id && (checkoutTeste ? (
-              <button type="button" className="botao-vitrine" disabled={abrindo} onClick={abrirMercadoPago}>
-                {abrindo ? 'Abrindo…' : 'Abrir Mercado Pago (teste)'}
+            {aguardaConfirmacao && <p role="status">O status é atualizado após a confirmação do Mercado Pago.</p>}
+            {!recuperarRetorno && podePagar && (checkoutTeste || checkoutReal ? (
+              <button type="button" className="botao-vitrine" disabled={abrindo} onClick={() => abrirMercadoPago(checkoutTeste)}>
+                {abrindo ? 'Abrindo…' : checkoutTeste ? 'Abrir Mercado Pago (teste)' : 'Pagar com Mercado Pago'}
               </button>
             ) : <p>O pagamento online ainda não está disponível para este pedido.</p>)}
             {erroPagamento && <p role="alert">{erroPagamento}</p>}

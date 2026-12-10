@@ -5,10 +5,13 @@ import Layout from '../components/site/Layout';
 import Badge from '../components/ui/Badge';
 import { brl } from '../lib/loja';
 import { supabase } from '../lib/supabase';
+import { SITUACOES_PEDIDO, situacaoPedido } from '../lib/pedidos';
+import type { SituacaoPedido } from '../lib/pedidos';
 
 interface Pedido {
   id: string; numero: number; criado_em: string; subtotal: number; frete: number;
   quantidade: number; entrega_local: boolean; pagamento_teste_id: string | null;
+  pagamento_real_status: string | null; situacao_entrega: SituacaoPedido | null;
 }
 const POR_PAGINA = 10;
 const dataBr = (s: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '');
@@ -25,7 +28,7 @@ export default function MeusPedidosPage() {
     const inicio = pagina * POR_PAGINA;
     void (async () => {
       const { data, error } = await supabase.from('pedidos')
-        .select('id, numero, criado_em, subtotal, frete, quantidade, entrega_local, pagamento_teste_id')
+        .select('id, numero, criado_em, subtotal, frete, quantidade, entrega_local, pagamento_teste_id, pagamento_real_status, situacao_entrega')
         .order('numero', { ascending: false })
         .range(inicio, inicio + POR_PAGINA)
         .abortSignal(controle.signal);
@@ -52,13 +55,14 @@ export default function MeusPedidosPage() {
           </div>
         ) : (
           <div className="flex flex-col gap-3 mt-6">
-            {visiveis.map((p) => (
+            {visiveis.map((p) => {
+              const [rotulo, variante] = SITUACOES_PEDIDO[situacaoPedido(p)];
+              return (
               <Link key={p.id} to={`/pedido/${p.id}`} className="cartao placa-hover p-4 flex items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold">Pedido #{p.numero}</span>
-                    {p.pagamento_teste_id ? <Badge variant="success" dot>Pago (teste)</Badge>
-                      : <Badge variant="warning" dot>Aguardando pagamento</Badge>}
+                    <Badge variant={variante} dot>{rotulo}</Badge>
                   </div>
                   <p className="text-[13px] mt-1" style={{ color: 'var(--fg-muted)' }}>
                     {dataBr(p.criado_em)} · {p.quantidade} plaquinha{p.quantidade > 1 ? 's' : ''} · {p.entrega_local ? 'entrega em Joinville' : 'Correios'}
@@ -67,7 +71,8 @@ export default function MeusPedidosPage() {
                 <span className="font-bold tabular-nums">{brl(p.subtotal + p.frete)}</span>
                 <ChevronRight size={18} style={{ color: 'var(--fg-subtle)' }} />
               </Link>
-            ))}
+              );
+            })}
             {(pagina > 0 || temMais) && (
               <div className="flex justify-between items-center mt-2">
                 <button className="botao-vitrine-sec !h-10 !text-[14px] disabled:opacity-40" disabled={pagina === 0} onClick={() => setPagina(pagina - 1)}>Anteriores</button>

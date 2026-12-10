@@ -5,6 +5,7 @@
     { "source": "/login", "destination": "/index.html" },
     { "source": "/pedido/:id", "destination": "/index.html" },
     { "source": "/meus-pedidos", "destination": "/index.html" },
+    { "source": "/admin", "destination": "/index.html" },
     { "source": "/termos", "destination": "/index.html" },
     { "source": "/privacidade", "destination": "/index.html" }
   ]
