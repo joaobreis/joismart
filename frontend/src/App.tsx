@@ -13,6 +13,8 @@ import CheckoutPage from './pages/CheckoutPage'
 import PedidoPage from './pages/PedidoPage'
 import MeusPedidosPage from './pages/MeusPedidosPage'
 import AdminPage from './pages/admin/AdminPage'
+import InformacoesLegaisPage from './pages/InformacoesLegaisPage'
+import AvisoCookies from './components/site/AvisoCookies'
 
 function App() {
   const [logado, setLogado] = useState(false)
@@ -59,8 +61,11 @@ function App() {
   }
 
   return (
+    <>
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route path="/termos" element={<InformacoesLegaisPage documento="termos" />} />
+      <Route path="/privacidade" element={<InformacoesLegaisPage documento="privacidade" />} />
 
       <Route
         path="/plaquinha/:codigo"
@@ -102,6 +107,8 @@ function App() {
         element={<Navigate to="/" replace />}
       />
     </Routes>
+    <AvisoCookies />
+    </>
   )
 }
 

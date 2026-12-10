@@ -4,6 +4,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { ShoppingBag, Menu, X, Package, Shield, LogIn } from 'lucide-react';
 import Logo from './Logo';
 import IconeWhats from './IconeWhats';
+import IdentificacaoFornecedor from './IdentificacaoFornecedor';
 import { useCarrinho, whatsLink } from '../../lib/loja';
 import { useLogado, usePerfil } from '../../lib/sessao';
 
@@ -96,6 +97,12 @@ export default function Layout({ children }: { children: ReactNode }) {
             <span style={{ color: 'var(--fg-muted)' }}>Pix ou cartão em até 3x sem juros</span>
           </div>
         </div>
+        <IdentificacaoFornecedor />
+        <nav aria-label="Informações legais" className="flex flex-wrap justify-center gap-x-5 gap-y-2 px-4 pb-4 text-sm" style={{ color: 'var(--fg-muted)' }}>
+          <Link className="underline" to="/termos">Termos de Uso</Link>
+          <Link className="underline" to="/privacidade">Política de Privacidade</Link>
+          <Link className="underline" to="/privacidade#cookies">Cookies</Link>
+        </nav>
         <p className="text-center text-[12px] pb-8" style={{ color: 'var(--fg-subtle)' }}>© {new Date().getFullYear()} JoiSmart · Joinville, SC</p>
       </footer>
 
